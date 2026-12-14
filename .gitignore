@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.key
+*.pem
+*.jks
+*_ed25519*
+*.env
+.env*
+state.json
+events.jsonl
+*.log
+refs/
+raw_sprites/
