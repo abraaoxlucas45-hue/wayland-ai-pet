@@ -46,8 +46,10 @@ CTRL_SOCK = XDG_RUNTIME / "wayland-ai-pet-bridge.ssh.sock"
 HOST_STATE_FILE = Path(os.environ.get("PET_STATE_FILE", str(XDG_STATE / "state.json"))).expanduser()
 HOST_EVENTS_FILE = Path(os.environ.get("PET_EVENTS_FILE", str(XDG_STATE / "events.jsonl"))).expanduser()
 
-VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert")
+VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert", "wave", "celebrate", "kaiju")
 VALID_CORNERS = ("bottom-right", "bottom-left", "top-right", "top-left")
+VALID_MODES = ("roam", "docked")
+VALID_ACTIONS = ("walk", "jump", "sit_window", "come_cursor", "wave", "celebrate", "kaiju", "dock", "roam")
 
 STOP = threading.Event()
 LAST_VM_SEQ = None
@@ -62,29 +64,51 @@ def sanitize_text(val: str, max_len: int = 180) -> str:
     return " ".join(clean.split())[:max_len].strip()
 
 
-def write_host_state(mood: str, speech: str, corner=None, duration_sec: int = 25, source: str = "vm_bridge") -> None:
+def write_host_state(
+    mood: str,
+    speech: str,
+    corner=None,
+    duration_sec: int = 25,
+    source: str = "vm_bridge",
+    mode=None,
+    action=None,
+    follow_cursor=None,
+) -> None:
     mood_c = mood if mood in VALID_MOODS else "idle"
     speech_c = sanitize_text(speech, 180)
     dur = max(3, min(120, int(duration_sec or 25)))
+    mode_c = mode if isinstance(mode, str) and mode in VALID_MODES else None
+    action_c = action if isinstance(action, str) and action in VALID_ACTIONS else None
+    now = time.time()
 
     with STATE_WRITE_LOCK:
-        prev_corner = "bottom-right"
+        old = {}
         if HOST_STATE_FILE.exists():
             try:
-                old = json.loads(HOST_STATE_FILE.read_text(encoding="utf-8"))
-                if old.get("corner") in VALID_CORNERS:
-                    prev_corner = old["corner"]
+                loaded = json.loads(HOST_STATE_FILE.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    old = loaded
             except Exception:
                 pass
+        prev_corner = old.get("corner") if old.get("corner") in VALID_CORNERS else "bottom-right"
+        resolved_mode = mode_c or (old.get("mode") if old.get("mode") in VALID_MODES else "roam")
         payload = {
             "mood": mood_c,
             "speech": speech_c,
             "corner": corner if corner in VALID_CORNERS else prev_corner,
+            "mode": resolved_mode,
             "duration_sec": dur,
             "source": source,
-            "updated_at": time.time(),
+            "updated_at": now,
             "timestamp": datetime.now().isoformat(timespec="seconds"),
         }
+        if action_c is not None:
+            payload["action"] = action_c
+            payload["action_ts"] = now
+        if isinstance(follow_cursor, bool):
+            payload["follow_cursor"] = follow_cursor
+        elif isinstance(old.get("follow_cursor"), bool):
+            payload["follow_cursor"] = old["follow_cursor"]
         HOST_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".pet_state_", suffix=".tmp", dir=str(HOST_STATE_FILE.parent))
         try:
@@ -154,6 +178,9 @@ def poll_vm_state_once() -> None:
                 speech=str(data.get("speech", "")),
                 corner=data.get("corner"),
                 duration_sec=int(data.get("duration_sec", 25)),
+                mode=data.get("mode"),
+                action=data.get("action"),
+                follow_cursor=data.get("follow_cursor"),
             )
         return
 
@@ -164,8 +191,11 @@ def poll_vm_state_once() -> None:
             speech=str(data.get("speech", "")),
             corner=data.get("corner"),
             duration_sec=int(data.get("duration_sec", 25)),
+            mode=data.get("mode"),
+            action=data.get("action"),
+            follow_cursor=data.get("follow_cursor"),
         )
-        log.info(f"Applied VM body state seq={seq} mood={data.get('mood')}")
+        log.info(f"Applied VM body state seq={seq} mood={data.get('mood')} action={data.get('action')}")
 
 
 def dispatch_event(ev: dict) -> None:
@@ -173,14 +203,20 @@ def dispatch_event(ev: dict) -> None:
     etype = str(ev.get("type", "")).strip().lower()
     now = time.time()
 
-    if etype == "pet":
+    if etype in ("pet", "toss"):
         if (now - LAST_PET_SENT_AT) < PET_COOLDOWN_SEC:
             return
         LAST_PET_SENT_AT = now
-        prompt = (
-            "[Desktop Pet Event] The user just clicked your desktop pet to pet you! "
-            "Reply with one short, playful sentence (max 140 chars) for your neon speech bubble."
-        )
+        if etype == "toss":
+            prompt = (
+                "[Desktop Pet Event] The user just picked you up and tossed you across the desktop! "
+                "Reply directly in plain text with one short, playful sentence (max 140 chars, do not call tools)."
+            )
+        else:
+            prompt = (
+                "[Desktop Pet Event] The user just clicked your desktop pet to pet you! "
+                "Reply directly in plain text with one short, playful sentence (max 140 chars, do not call tools)."
+            )
     elif etype == "say":
         user_msg = sanitize_text(ev.get("text", ""), 300)
         if not user_msg:

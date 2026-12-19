@@ -1,5 +1,5 @@
 """
-Drop-in MCP (Model Context Protocol) tool handler for Wayland AI Pet v2.0.
+Drop-in MCP (Model Context Protocol) tool handler for Wayland AI Pet v2.1.
 Strictly validates allowlisted moods, corners, movement modes, and one-shot actions,
 writing an atomic JSON state file — giving an external AI agent live desktop presence
 with ZERO host shell access.
@@ -23,10 +23,10 @@ STATE_FILE = Path(
 ).expanduser()
 STATE_LOCK = threading.Lock()
 
-VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert")
+VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert", "wave", "celebrate", "kaiju")
 VALID_CORNERS = ("bottom-right", "bottom-left", "top-right", "top-left")
 VALID_MODES = ("roam", "docked")
-VALID_ACTIONS = ("walk", "jump", "sit_window", "come_cursor", "wave", "dock", "roam")
+VALID_ACTIONS = ("walk", "jump", "sit_window", "come_cursor", "wave", "celebrate", "kaiju", "dock", "roam")
 CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 PET_BODY_TOOL_DEF: Dict[str, Any] = {

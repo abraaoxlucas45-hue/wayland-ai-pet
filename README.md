@@ -1,28 +1,27 @@
 # 🦖 Wayland AI Pet — Native Hyprland / wlroots Living Desktop Companion for AI Agents
 
-![Wayland AI Pet v2.0 Sprites](assets/preview.png)
+![Wayland AI Pet v2.1 Sprites](assets/preview.png)
 
 A lightweight, native **Wayland living desktop pet** built with **Python + GTK4 + `gtk4-layer-shell` + Cairo + Hyprland IPC** — inspired by VPet/Shimeji, engineered specifically for **Hyprland / Sway / wlroots** compositors, and designed to be controlled safely by **AI agents** via **MCP (Model Context Protocol)**, local CLI, or an **isolated VM bridge** (such as Meta Muse Gadgets SDK).
 
 ---
 
-## 🚀 What's New in v2.0.0 — Living Desktop Engine
+## 🚀 What's New in v2.1.0 — Level 15 Armor & Expressive Presence
 
-- **Free Screen Roaming Without Click-Blocking:** Moves across your entire monitor using dynamic `LEFT + BOTTOM` `gtk4-layer-shell` margins on a compact pet-sized window — **no fullscreen transparent overlay** and zero stolen clicks or keyboard focus (`KeyboardMode.NONE`). Switch anytime between **`roam`** (free patrol) and **`docked`** (classic 4-corner anchor) via `--mode`, context menu, CLI, or MCP.
-- **Hyprland Window Perching & Fullscreen Auto-Hide:** Connects directly to Hyprland's async event socket (`.socket2.sock`) and JSON command socket (`.socket.sock`):
-  - Leaps onto and perches along the top edges of active or visible windows (`sit.png`), walking along window borders and dropping smoothly with gravity if a perched window closes or moves.
-  - **Auto-hides during fullscreen apps/games** and pauses its render loop until you exit fullscreen.
-- **Real Physics, Drag & Gravity Toss:** Pick up your companion (`grab.png`), drag it anywhere across the desktop via Hyprland's global cursor position, snap it gently onto a window edge, or toss it across the screen with velocity tracking, soft wall bounces, real gravity, and squash-and-stretch landings.
-- **11 Built-in Hot-Reloadable Sprites:**
-  - **6 Expressive Moods:** `idle.png`, `happy.png`, `thinking.png`, `working.png`, `sleep.png`, `alert.png`
-  - **5 Living Desktop Actions (new in v2.0):** `walk_1.png`, `walk_2.png`, `jump.png`, `sit.png`, `grab.png` (plus optional `fall.png` and `wave.png` with automatic sprite fallbacks)
-- **Lightweight Particle FX & Cursor Awareness:** Floating hearts on pet, neon footstep dust while patrolling/landing, action sparks, and optional low-rate cursor tracking (`follow_cursor`) so your companion turns to face your pointer while idle.
-- **Ultra-Low CPU Architecture:**
-  - **Pre-scaled `cairo.ImageSurface` caching** (converts `GdkPixbuf` once per sprite/scale instead of every frame).
-  - **Adaptive frame rate:** ~30 FPS during movement/physics/particles, ~10 FPS during calm idle breathing, ~4 FPS while sleeping, and 0 FPS while hidden for fullscreen.
+- **Level 15 Obsidian-Neon Sprite Upgrade (14 Built-in Hot-Reloadable Sprites):**
+  - **9 Expressive Moods:** `idle.png`, `happy.png`, `thinking.png`, `working.png`, `sleep.png`, `alert.png`, plus **3 new v2.1 poses**: **`wave.png`** (friendly greeting), **`celebrate.png`** (victory hop & sparkles), and **`kaiju.png`** 🦖 (mini-kaiju form with neon magenta aura & stomp shake!).
+  - **5 Living Desktop Physics Actions:** `walk_1.png`, `walk_2.png`, `jump.png`, `sit.png`, `grab.png`.
+- **Smooth Walk-to-Corner (Zero Teleport in Roam Mode):** Requesting a corner change while in `roam` mode smoothly walks your companion across the screen (or jumps to a nearby window ledge) instead of teleporting.
+- **Contextual DPMS Sleep & Wake-Up Greeting:** Automatically curls up to sleep when your Hyprland display powers off (`dpmsStatus: false`) or after shorter night inactivity (5 min between 23:30–06:30), then greets you with a cheerful **`wave`** when your monitor wakes back up.
+- **Upgraded Pull-Only VM Bridge & CLI (`v2.1`):** `src/vm_bridge.py` and `src/vm_body_cli.py` now forward all 9 moods, 9 actions, `mode` (`roam`/`docked`), `follow_cursor`, and `pet`/`toss` events with zero VM-to-host privileges.
+- **Core Living Desktop Engine (from v2.0):**
+  - **Free Screen Roaming Without Click-Blocking:** Dynamic `LEFT + BOTTOM` `gtk4-layer-shell` margins — no fullscreen overlay, zero stolen clicks or focus.
+  - **Hyprland Window Perching & Fullscreen Auto-Hide:** Native `.socket2.sock` + `.socket.sock` IPC to sit on top of open windows and auto-hide during fullscreen games/videos.
+  - **Real Physics, Drag & Gravity Toss:** Pick up (`grab.png`), toss with gravity & squash-and-stretch landing, neon particle FX, and cursor awareness (`follow_cursor`).
+  - **Ultra-Low CPU Architecture:** Pre-scaled `cairo.ImageSurface` cache + adaptive **30 / 10 / 4 / 0 FPS** loop.
 - **Optional Linux Thermal Awareness:** Gently watches `/sys/class/thermal/thermal_zone*/temp` and pops an alert if CPU temperatures exceed `PET_THERMAL_ALERT_C` (default `85°C`; set `PET_THERMAL_ALERT_C=0` to disable).
 - **Defense-in-Depth AI Control (Zero Shell Exposure):**
-  - **MCP Tool v2 (`src/mcp_tool_example.py`):** Strict allowlist validation (`mood`, `mode`, `action`, `follow_cursor`, `corner`, sanitized `speech <= 180 chars`) writing an atomic JSON state file — your AI agent gets a living desktop body with zero host shell access.
+  - **MCP Tool v2.1 (`src/mcp_tool_example.py`):** Strict allowlist validation (`mood`, `mode`, `action`, `follow_cursor`, `corner`, sanitized `speech <= 180 chars`) writing an atomic JSON state file — your AI agent gets a living desktop body with zero host shell access.
   - **Pull-Only Isolated VM Bridge (`src/vm_bridge.py` + `src/vm_body_cli.py`):** Host initiates SSH to an isolated QEMU/KVM VM (e.g. running `musegadget`); the VM has **zero credentials or network path back to the host**.
 
 ---

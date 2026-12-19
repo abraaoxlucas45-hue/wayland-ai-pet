@@ -9,8 +9,10 @@ from datetime import datetime
 from pathlib import Path
 
 DEFAULT_STATE = Path(os.environ.get("PET_VM_STATE", str(Path.home() / ".local/state/wayland-ai-pet/body_state.json")))
-VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert")
+VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert", "wave", "celebrate", "kaiju")
 VALID_CORNERS = ("bottom-right", "bottom-left", "top-right", "top-left")
+VALID_MODES = ("roam", "docked")
+VALID_ACTIONS = ("walk", "jump", "sit_window", "come_cursor", "wave", "celebrate", "kaiju", "dock", "roam")
 
 
 def load_state(path: Path) -> dict:
@@ -44,6 +46,9 @@ def main() -> None:
     p.add_argument("--speech", dest="speech_opt")
     p.add_argument("--clear-speech", action="store_true")
     p.add_argument("--corner", choices=VALID_CORNERS)
+    p.add_argument("--mode", choices=VALID_MODES)
+    p.add_argument("--action", choices=VALID_ACTIONS)
+    p.add_argument("--follow-cursor", choices=("on", "off"))
     p.add_argument("--duration", type=int, default=25)
     p.add_argument("--state-file", type=Path, default=DEFAULT_STATE)
     args = p.parse_args()
@@ -51,16 +56,20 @@ def main() -> None:
     cur = load_state(args.state_file)
     if args.mood == "status" or (
         args.mood is None and args.mood_opt is None and args.speech is None
-        and args.speech_opt is None and args.corner is None and not args.clear_speech
+        and args.speech_opt is None and args.corner is None and args.mode is None
+        and args.action is None and args.follow_cursor is None and not args.clear_speech
     ):
         print(json.dumps(cur, ensure_ascii=False, indent=2))
         return
 
     mood = args.mood_opt or (args.mood if args.mood in VALID_MOODS else cur.get("mood", "idle"))
+    if args.action in ("wave", "celebrate", "kaiju") and args.mood is None and args.mood_opt is None:
+        mood = args.action
     speech = "" if args.clear_speech else (args.speech_opt if args.speech_opt is not None else (args.speech or ""))
     speech = " ".join(str(speech).split())[:180]
     corner = args.corner or cur.get("corner", "bottom-right")
     dur = max(3, min(120, int(args.duration)))
+    now = time.time()
 
     new_state = {
         "seq": int(cur.get("seq", 0)) + 1,
@@ -69,9 +78,16 @@ def main() -> None:
         "corner": corner,
         "duration_sec": dur,
         "source": "vm_body_cli",
-        "updated_at": time.time(),
+        "updated_at": now,
         "timestamp": datetime.now().isoformat(timespec="seconds"),
     }
+    if args.mode is not None:
+        new_state["mode"] = args.mode
+    if args.action is not None:
+        new_state["action"] = args.action
+        new_state["action_ts"] = now
+    if args.follow_cursor is not None:
+        new_state["follow_cursor"] = (args.follow_cursor == "on")
     save_state(args.state_file, new_state)
     print(json.dumps({"ok": True, **new_state}, ensure_ascii=False))
 

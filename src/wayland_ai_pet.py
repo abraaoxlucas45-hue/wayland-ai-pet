@@ -1,10 +1,12 @@
 #!/usr/bin/python3
-"""Wayland AI Pet v2.0 — Living Hyprland & wlroots Desktop Pet Engine.
+"""Wayland AI Pet v2.1 — Level 15 Armor & Expressive Presence Engine.
 
 Native GTK4 + gtk4-layer-shell + Cairo + Hyprland IPC desktop companion for Linux.
-Features dynamic screen roaming via layer-shell margins (zero fullscreen click-blocking
-overlay), gravity/jumping/walking/window-perching physics, global-cursor drag & toss,
-fullscreen auto-hide, optional Linux sysfs thermal awareness, pre-scaled Cairo
+Features 9 expressive moods & actions (including wave, celebrate, and mini kaiju),
+dynamic screen roaming via layer-shell margins (zero fullscreen click-blocking
+overlay), smooth walk-to-corner in roam mode, gravity/jumping/walking/window-perching
+physics, global-cursor drag & toss, fullscreen auto-hide, DPMS wake-up greeting &
+smart night sleep, optional Linux sysfs thermal awareness, pre-scaled Cairo
 ImageSurface caching, and adaptive frame rate for low CPU overhead.
 
 Controlled safely by any AI agent (MCP tool, local CLI, or isolated VM bridge)
@@ -90,13 +92,20 @@ STATE_POLL_MS = 350
 TELEMETRY_POLL_SEC = 30
 CURSOR_POLL_INTERVAL_SEC = 0.25  # ~4 Hz cursor awareness when idle
 
-INACTIVITY_SLEEP_SEC = 600.0  # 10 minutes
+INACTIVITY_SLEEP_SEC = 600.0        # 10 minutes (daytime)
+NIGHT_INACTIVITY_SLEEP_SEC = 300.0  # 5 minutes (23:30–06:30 local time)
+DPMS_WAKEUP_MIN_OFF_SEC = 60.0      # Wake-up wave greeting if DPMS was off >= 60s
+DPMS_OFF_POLL_INTERVAL_SEC = 5.0    # Light check while DPMS is off for prompt wake-up
 DEFAULT_DURATION_SEC = 25.0
 LONG_MOOD_MIN_SEC = 120.0
 CLICK_HAPPY_DURATION_SEC = 6.0
+WAKEUP_GREETING_DURATION_SEC = 6.0
 BOUNCE_DURATION_SEC = 0.48
 SQUASH_DURATION_SEC = 0.34
-WAVE_DURATION_SEC = 2.4
+WAVE_DURATION_SEC = 2.6
+CELEBRATE_EFFECT_SEC = 2.6
+KAIJU_AURA_MIN_SEC = 3.2
+KAIJU_SHAKE_DURATION_SEC = 0.62
 
 # Optional generic Linux thermal alert threshold (°C; set PET_THERMAL_ALERT_C=0 to disable)
 try:
@@ -111,7 +120,7 @@ WALK_SPEED = 98.0
 FLOOR_Y = 0.0
 FOOT_OFFSET_PX = 12.0
 DRAG_THRESHOLD_PX = 8.0
-MAX_PARTICLES = 16
+MAX_PARTICLES = 24
 WINDOW_MIN_TOP_Y = 90.0
 WINDOW_MIN_WIDTH = 140.0
 
@@ -119,9 +128,39 @@ MARGIN_VERTICAL = 14
 MARGIN_HORIZONTAL = 18
 
 VALID_MODES = ("roam", "docked")
-VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert")
-ACTION_SPRITES = ("walk_1", "walk_2", "jump", "fall", "sit", "grab", "wave")
-VALID_ACTIONS = ("walk", "jump", "sit_window", "come_cursor", "wave", "dock", "roam")
+VALID_MOODS = (
+    "idle",
+    "happy",
+    "thinking",
+    "working",
+    "sleep",
+    "alert",
+    "wave",
+    "celebrate",
+    "kaiju",
+)
+ACTION_SPRITES = (
+    "walk_1",
+    "walk_2",
+    "jump",
+    "fall",
+    "sit",
+    "grab",
+    "wave",
+    "celebrate",
+    "kaiju",
+)
+VALID_ACTIONS = (
+    "walk",
+    "jump",
+    "sit_window",
+    "come_cursor",
+    "wave",
+    "celebrate",
+    "kaiju",
+    "dock",
+    "roam",
+)
 VALID_CORNERS = ("bottom-right", "bottom-left", "top-right", "top-left")
 LONG_HOLD_MOODS = ("sleep", "working")
 
@@ -133,12 +172,43 @@ SPRITE_FALLBACKS: Dict[str, Tuple[str, ...]] = {
     "sit": ("sit", "idle"),
     "grab": ("grab", "alert", "happy", "idle"),
     "wave": ("wave", "happy", "idle"),
+    "celebrate": ("celebrate", "happy", "idle"),
+    "kaiju": ("kaiju", "alert", "happy", "idle"),
 }
+
+WAVE_SPARK_COLORS = [
+    (1.0, 0.36, 0.84),
+    (0.20, 0.94, 0.98),
+    (1.0, 0.72, 0.94),
+]
+CELEBRATE_HEART_COLORS = [
+    (1.0, 0.24, 0.71),
+    (1.0, 0.80, 0.22),
+    (0.45, 0.86, 1.0),
+]
+CELEBRATE_SPARK_COLORS = [
+    (1.0, 0.82, 0.20),
+    (1.0, 0.24, 0.76),
+    (0.24, 0.92, 0.98),
+    (1.0, 0.96, 0.72),
+]
+KAIJU_SPARK_COLORS = [
+    (1.0, 0.184, 0.659),
+    (1.0, 0.42, 0.80),
+    (0.88, 0.12, 0.96),
+]
+
+WAKEUP_GREETING_LINES = [
+    "Hey! Welcome back to the desk! ✨",
+    "Back on duty — ready when you are! 🦖🖤",
+    "Display's back! Missed you! 👋✨",
+]
 
 CLICK_LINES = [
     "Hey! No tickling the scales! 🦖",
-    "Mini-drone standing by! ✨",
+    "Mini-drones standing by! ✨",
     "All systems green and watching your desktop!",
+    "Level 15 armor calibrated and glowing! 💖",
     "Ready to help with your code! ⚡",
     "Everything looks smooth around here! 💫",
     "Scales calibrated and ready to roam! 🌸",
@@ -159,12 +229,15 @@ PERCH_LINES = [
 ]
 
 MOOD_ACCENT_RGB: Dict[str, Tuple[float, float, float]] = {
-    "idle": (1.0, 0.243, 0.710),      # #ff3eb5 neon magenta
-    "happy": (1.0, 0.451, 0.800),     # bright pink
-    "thinking": (0.486, 0.549, 1.0),  # cyber violet-blue
-    "working": (0.133, 0.827, 0.933), # neon cyan
-    "sleep": (0.647, 0.541, 0.980),   # soft lavender
-    "alert": (1.0, 0.341, 0.200),     # alert coral-orange
+    "idle": (1.0, 0.243, 0.710),       # #ff3eb5 neon magenta
+    "happy": (1.0, 0.451, 0.800),      # bright pink
+    "thinking": (0.486, 0.549, 1.0),   # cyber violet-blue
+    "working": (0.133, 0.827, 0.933),  # neon cyan
+    "sleep": (0.647, 0.541, 0.980),    # soft lavender
+    "alert": (1.0, 0.341, 0.200),      # alert coral-orange
+    "wave": (0.28, 0.93, 0.96),        # bright neon pink/cyan
+    "celebrate": (1.0, 0.80, 0.22),    # festive gold/magenta
+    "kaiju": (1.0, 0.184, 0.659),      # #ff2fa8 electric neon magenta
 }
 
 PET_CSS = """
@@ -202,6 +275,15 @@ window.pet-window,
 
 def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
+
+
+def get_inactivity_sleep_sec(now_local: Optional[time.struct_time] = None) -> float:
+    """Return smart inactivity timeout: 300s between 23:30 and 06:30 local time, else 600s."""
+    lt = now_local if now_local is not None else time.localtime()
+    minutes = lt.tm_hour * 60 + lt.tm_min
+    if minutes >= (23 * 60 + 30) or minutes < (6 * 60 + 30):
+        return NIGHT_INACTIVITY_SLEEP_SEC
+    return INACTIVITY_SLEEP_SEC
 
 
 def parse_size(raw: str) -> Tuple[int, int]:
@@ -271,6 +353,7 @@ class MonitorInfo:
     reserved_bottom: float = 0.0
     active_workspace_id: int = 1
     focused: bool = True
+    dpms_status: bool = True
 
     @property
     def usable_width(self) -> float:
@@ -632,6 +715,9 @@ class HyprlandIPC:
         if isinstance(active_ws, dict):
             ws_id = int(active_ws.get("id", 1) or 1)
 
+        dpms_raw = chosen.get("dpmsStatus", True)
+        dpms_status = True if dpms_raw is None else bool(dpms_raw)
+
         return MonitorInfo(
             id=int(chosen.get("id", 0) or 0),
             name=str(chosen.get("name", "monitor")),
@@ -646,6 +732,7 @@ class HyprlandIPC:
             reserved_bottom=float(reserved[3] or 0.0),
             active_workspace_id=ws_id,
             focused=bool(chosen.get("focused", True)),
+            dpms_status=dpms_status,
         )
 
     def get_cursor_pos(self) -> Optional[Tuple[float, float]]:
@@ -789,9 +876,27 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
         self.speech_expire_at: Optional[float] = None
         self.sleep_locked = False
         self.bounce_start: Optional[float] = None
+        self.bounce_strength: float = 1.0
         self.squash_start: Optional[float] = None
         self.squash_intensity: float = 0.0
         self.wave_until: float = 0.0
+        self.celebrate_until: float = 0.0
+        self.kaiju_aura_until: float = 0.0
+        self.kaiju_shake_start: float = 0.0
+        self.kaiju_shake_until: float = 0.0
+        self._wave_spark_timer: float = 0.0
+        self._celebrate_burst_timer: float = 0.0
+        self._kaiju_spark_timer: float = 0.0
+        self._hop_sprite_override: Optional[str] = None
+        self._pending_kaiju_stomp: bool = False
+        self._pending_walk_after_land_x: Optional[float] = None
+        self._pending_corner_top_hop: Optional[str] = None
+
+        # DPMS sleep & wake-up tracking
+        self._dpms_off: bool = False
+        self._dpms_off_since: Optional[float] = None
+        self._last_dpms_poll_at: float = now
+        self._last_wakeup_line: Optional[str] = None
 
         # Behavior & physics state (roam coordinates: x from usable left, y from usable bottom)
         self.behavior: str = "idle"
@@ -999,6 +1104,8 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
             ("🪟 Perch on Window", "sit_window"),
             ("🖱️ Come to Cursor", "come_cursor"),
             ("👋 Wave", "wave"),
+            ("🎉 Celebrate", "celebrate"),
+            ("🦖 Kaiju", "kaiju"),
         ):
             item = Gio.MenuItem.new(label, "win.quick-action")
             item.set_action_and_target_value("win.quick-action", GLib.Variant.new_string(value))
@@ -1015,9 +1122,20 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
             item.set_action_and_target_value("win.set-corner", GLib.Variant.new_string(value))
             corner_menu.append_item(item)
 
+        mood_labels = {
+            "idle": "Idle",
+            "happy": "Happy",
+            "thinking": "Thinking",
+            "working": "Working",
+            "sleep": "Sleep",
+            "alert": "Alert",
+            "wave": "Wave",
+            "celebrate": "Celebrate",
+            "kaiju": "Kaiju 🦖",
+        }
         mood_menu = Gio.Menu()
         for mood in VALID_MOODS:
-            item = Gio.MenuItem.new(mood.capitalize(), "win.set-mood")
+            item = Gio.MenuItem.new(mood_labels.get(mood, mood.capitalize()), "win.set-mood")
             item.set_action_and_target_value("win.set-mood", GLib.Variant.new_string(mood))
             mood_menu.append_item(item)
 
@@ -1119,6 +1237,10 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
             self.perched_window = None
             self.target_window = None
             self.walk_target_x = None
+            self._hop_sprite_override = None
+            self._pending_kaiju_stomp = False
+            self._pending_walk_after_land_x = None
+            self._pending_corner_top_hop = None
             self.vx = 0.0
             self.vy = 0.0
             if self.mood != "sleep":
@@ -1181,6 +1303,10 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
             self.perched_window = None
             self.target_window = None
             self.walk_target_x = None
+            self._hop_sprite_override = None
+            self._pending_kaiju_stomp = False
+            self._pending_walk_after_land_x = None
+            self._pending_corner_top_hop = None
             self.vx = 0.0
             self.vy = 0.0
             self.behavior = "sleep" if self.mood == "sleep" else "idle"
@@ -1226,8 +1352,10 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
             self._set_hidden_for_fullscreen(is_fs)
             return
 
-        if event_name in ("workspace", "workspacev2", "focusedmon", "monitoradded", "monitorremoved"):
+        if event_name in ("workspace", "workspacev2", "focusedmon", "monitoradded", "monitorremoved", "dpms"):
             self.monitor = self.hypr.get_active_monitor()
+            self._last_dpms_poll_at = time.monotonic()
+            self._update_dpms_state(self.monitor.dpms_status)
             if self.perched_window is not None:
                 self._drop_from_perch()
             self._schedule_window_refresh(check_fullscreen=True)
@@ -1260,6 +1388,8 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
         if not self.hypr.available:
             return
         self.monitor = self.hypr.get_active_monitor()
+        self._last_dpms_poll_at = time.monotonic()
+        self._update_dpms_state(self.monitor.dpms_status)
         windows, any_fs = self.hypr.get_workspace_windows(
             self.monitor.active_workspace_id, self.monitor
         )
@@ -1318,28 +1448,87 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
             self.drawing_area.queue_draw()
         self._sync_frame_timer()
 
+    def _update_dpms_state(self, dpms_on: bool) -> None:
+        now = time.monotonic()
+        if not dpms_on:
+            if not self._dpms_off:
+                self._dpms_off = True
+                self._dpms_off_since = now
+                self.walk_target_x = None
+                self._pending_walk_after_land_x = None
+                self._pending_corner_top_hop = None
+                self._set_mood(
+                    "sleep",
+                    duration_sec=None,
+                    bounce=False,
+                    sleep_locked=True,
+                    trigger_effects=False,
+                )
+                self._set_speech("")
+                self._sync_frame_timer()
+            return
+
+        if not self._dpms_off:
+            return
+
+        off_duration = (
+            (now - self._dpms_off_since) if self._dpms_off_since is not None else 0.0
+        )
+        self._dpms_off = False
+        self._dpms_off_since = None
+        self.last_activity_at = now
+
+        if off_duration >= DPMS_WAKEUP_MIN_OFF_SEC:
+            choices = [line for line in WAKEUP_GREETING_LINES if line != self._last_wakeup_line]
+            greeting = random.choice(choices) if choices else WAKEUP_GREETING_LINES[0]
+            self._last_wakeup_line = greeting
+            self._set_mood("wave", duration_sec=WAKEUP_GREETING_DURATION_SEC, bounce=True)
+            self._set_speech(greeting, duration_sec=WAKEUP_GREETING_DURATION_SEC)
+        elif self.mood == "sleep":
+            self._set_mood("idle", duration_sec=None, bounce=False)
+
+        self._last_tick_time = now
+        self._sync_frame_timer()
+        self.drawing_area.queue_draw()
+
     # ------------------------------------------------------------------
     # Behavior Actions & Physics Engine
     # ------------------------------------------------------------------
 
-    def perform_action(self, action: str) -> None:
+    def perform_action(self, action: str, from_state_file: bool = False) -> None:
         now = time.monotonic()
         self.last_activity_at = now
         if self.mood == "sleep" and action != "dock":
-            self._set_mood("idle", duration_sec=None, bounce=False)
+            self._set_mood("idle", duration_sec=None, bounce=False, trigger_effects=False)
 
         if action == "dock":
-            self._set_mode("docked", announce=True)
+            self._set_mode("docked", announce=not from_state_file)
             return
         if action == "roam":
-            self._set_mode("roam", announce=True)
+            self._set_mode("roam", announce=not from_state_file)
             return
         if action == "wave":
-            self.wave_until = now + WAVE_DURATION_SEC
-            self._trigger_bounce()
-            self._spawn_sparks(4)
-            self._set_mood("happy", duration_sec=4.0, bounce=False)
-            self._set_speech("Hi there! Ready when you are! 👋✨", duration_sec=4.0)
+            if not (from_state_file and self.mood == "wave"):
+                self._set_mood("wave", duration_sec=5.0, bounce=False, trigger_effects=False)
+            self._trigger_mood_effects("wave")
+            if not (from_state_file and self.speech):
+                self._set_speech("Hey there! Ready when you are! 👋✨", duration_sec=5.0)
+            self._sync_frame_timer()
+            return
+        if action == "celebrate":
+            if not (from_state_file and self.mood == "celebrate"):
+                self._set_mood("celebrate", duration_sec=8.0, bounce=False, trigger_effects=False)
+            self._trigger_mood_effects("celebrate")
+            if not (from_state_file and self.speech):
+                self._set_speech("Woohoo! Epic victory! 🎉💖✨", duration_sec=6.0)
+            self._sync_frame_timer()
+            return
+        if action == "kaiju":
+            if not (from_state_file and self.mood == "kaiju"):
+                self._set_mood("kaiju", duration_sec=10.0, bounce=False, trigger_effects=False)
+            self._trigger_mood_effects("kaiju")
+            if not (from_state_file and self.speech):
+                self._set_speech("LEVEL 15 KAIJU MODE! RAWR! 🦖⚡", duration_sec=6.5)
             self._sync_frame_timer()
             return
 
@@ -1354,13 +1543,151 @@ class WaylandAIPetWindow(Gtk.ApplicationWindow):
         elif action == "sit_window":
             if not self._jump_to_window(prefer_active=True):
                 self._start_jump(vx=0.0, vy=440.0)
-                self._set_speech(
-                    "No open window with headroom to perch on right now! 🪟", duration_sec=4.0
-                )
+                if not (from_state_file and self.speech):
+                    self._set_speech(
+                        "No open window with headroom to perch on right now! 🪟", duration_sec=4.0
+                    )
         elif action == "come_cursor":
             self._walk_to_cursor()
 
         self._sync_frame_timer()
+
+    def _trigger_mood_effects(self, mood: str, allow_hop: bool = True) -> None:
+        now = time.monotonic()
+        if mood == "wave":
+            self.wave_until = max(self.wave_until, now + WAVE_DURATION_SEC)
+            self._wave_spark_timer = 0.0
+            self._trigger_bounce(1.0)
+            self._spawn_sparks(6, palette=WAVE_SPARK_COLORS)
+        elif mood == "celebrate":
+            self.celebrate_until = max(self.celebrate_until, now + CELEBRATE_EFFECT_SEC)
+            self._celebrate_burst_timer = 0.0
+            self._spawn_hearts(6, palette=CELEBRATE_HEART_COLORS)
+            self._spawn_sparks(8, palette=CELEBRATE_SPARK_COLORS)
+            if (
+                allow_hop
+                and self.mode == "roam"
+                and self.perched_window is None
+                and self.behavior not in ("dragging", "jumping", "falling")
+            ):
+                self._start_jump(vx=0.0, vy=440.0, sprite_override="celebrate")
+            else:
+                self._trigger_bounce(1.38)
+        elif mood == "kaiju":
+            self.kaiju_aura_until = max(self.kaiju_aura_until, now + KAIJU_AURA_MIN_SEC)
+            self._kaiju_spark_timer = 0.0
+            self._spawn_sparks(8, palette=KAIJU_SPARK_COLORS)
+            if (
+                allow_hop
+                and self.mode == "roam"
+                and self.perched_window is None
+                and self.behavior not in ("dragging", "jumping", "falling")
+            ):
+                self._pending_kaiju_stomp = True
+                self._start_jump(vx=0.0, vy=390.0, sprite_override="kaiju")
+            else:
+                self._trigger_kaiju_stomp_impact(now)
+
+        self._sync_frame_timer()
+
+    def _trigger_kaiju_stomp_impact(self, now: float) -> None:
+        self.kaiju_shake_start = now
+        self.kaiju_shake_until = now + KAIJU_SHAKE_DURATION_SEC
+        self.squash_start = now
+        self.squash_intensity = 0.92
+        self._spawn_dust(6)
+        self._spawn_sparks(7, palette=KAIJU_SPARK_COLORS)
+        self._sync_frame_timer()
+
+    def _walk_to_corner(self, corner: str) -> None:
+        """Smoothly walk (and optionally jump for top-*) to the requested corner in roam mode."""
+        if self.mode != "roam" or corner not in VALID_CORNERS or self.behavior == "dragging":
+            return
+
+        is_left = corner.endswith("-left")
+        is_top = corner.startswith("top-")
+        max_x = self._max_roam_x()
+        target_x = clamp(
+            MARGIN_HORIZONTAL if is_left else max(0.0, max_x - MARGIN_HORIZONTAL),
+            0.0,
+            max_x,
+        )
+
+        self._pending_corner_top_hop = corner if is_top else None
+        self._pending_walk_after_land_x = None
+
+        if is_top:
+            # If a perchable window is already near that side and within a smooth jump arc, hop up!
+            win = self._pick_corner_window(is_left=is_left)
+            if win is not None:
+                min_x, win_max_x, _ = self._window_perch_bounds(win)
+                preferred_x = min_x + 8.0 if is_left else max(min_x, win_max_x - 8.0)
+                if abs(preferred_x - self.pos_x) <= 520.0:
+                    self._pending_corner_top_hop = None
+                    self._jump_to_specific_window(win, target_x=preferred_x)
+                    return
+                # Walk toward the window's side first, then jump upon arrival
+                target_x = clamp(preferred_x, 0.0, max_x)
+
+        if self.perched_window is not None:
+            # Hop off the window toward the destination side, then finish walking on the floor
+            self._pending_walk_after_land_x = target_x
+            self._drop_from_perch()
+            self.vx = clamp((target_x - self.pos_x) * 1.1, -280.0, 280.0)
+            if abs(self.vx) > 8.0:
+                self.facing_left = self.vx < 0.0
+            return
+
+        if abs(target_x - self.pos_x) <= 22.0:
+            self.facing_left = not is_left
+            if is_top:
+                self._pending_corner_top_hop = None
+                if not self._jump_to_corner_window(corner):
+                    self._start_jump(vx=0.0, vy=520.0)
+            else:
+                self._trigger_bounce(0.85)
+            return
+
+        self.walk_target_x = target_x
+        self.facing_left = target_x < self.pos_x
+        self.vx = -WALK_SPEED * 1.2 if self.facing_left else WALK_SPEED * 1.2
+        self.vy = 0.0
+        self.behavior = "walking"
+        self._sync_frame_timer()
+
+    def _pick_corner_window(self, is_left: bool) -> Optional[WindowRect]:
+        self._refresh_hyprland_state(check_fullscreen=False)
+        if not self.visible_windows:
+            return None
+
+        mid_x = self.monitor.usable_width * 0.5
+        scored: List[Tuple[float, WindowRect]] = []
+        for win in self.visible_windows:
+            if self.perched_window is not None and win.address == self.perched_window.address:
+                continue
+            win_left_u, win_top_u = self._global_to_usable(win.x, win.y)
+            win_center_u = win_left_u + win.width * 0.5
+            on_side = (win_center_u <= mid_x + 80.0) if is_left else (win_center_u >= mid_x - 80.0)
+            if not on_side:
+                continue
+            edge_dist = win_center_u if is_left else max(0.0, self.monitor.usable_width - win_center_u)
+            # Prefer higher windows (larger win_top_u) close to the requested side
+            score = edge_dist - win_top_u * 0.45
+            scored.append((score, win))
+
+        if not scored:
+            return None
+        scored.sort(key=lambda item: item[0])
+        return scored[0][1]
+
+    def _jump_to_corner_window(self, corner: str) -> bool:
+        is_left = corner.endswith("-left")
+        win = self._pick_corner_window(is_left=is_left)
+        if win is None:
+            return False
+        min_x, win_max_x, _ = self._window_perch_bounds(win)
+        target_x = min_x + 8.0 if is_left else max(min_x, win_max_x - 8.0)
+        return self._jump_to_specific_window(win, target_x=target_x)
 
     def _start_patrol_walk(self) -> None:
         if self.perched_window is not None:

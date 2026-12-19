@@ -16,10 +16,10 @@ DEFAULT_STATE_FILE = Path(
     os.environ.get("PET_STATE_FILE", str(_XDG_STATE / "state.json"))
 ).expanduser()
 
-VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert")
+VALID_MOODS = ("idle", "happy", "thinking", "working", "sleep", "alert", "wave", "celebrate", "kaiju")
 VALID_CORNERS = ("bottom-right", "bottom-left", "top-right", "top-left")
 VALID_MODES = ("roam", "docked")
-VALID_ACTIONS = ("walk", "jump", "sit_window", "come_cursor", "wave", "dock", "roam")
+VALID_ACTIONS = ("walk", "jump", "sit_window", "come_cursor", "wave", "celebrate", "kaiju", "dock", "roam")
 
 
 def load_existing(path: Path) -> Dict[str, Any]:
